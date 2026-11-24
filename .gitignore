@@ -6,6 +6,7 @@ node_modules/
 dist/
 dist-electron/
 release/
+release_*/
 *.tsbuildinfo
 
 # ---------- FFmpeg 二进制（postinstall 从 @ffmpeg-installer 拷贝，不入库）----------

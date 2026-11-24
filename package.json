@@ -1,9 +1,10 @@
 {
   "name": "resonance",
   "productName": "Resonance",
-  "version": "0.1.0",
+  "version": "3.0.0",
   "private": true,
   "description": "A local-first desktop music player",
+  "author": "baiheqing <X84380512@gmail.com>",
   "type": "module",
   "main": "dist-electron/main.js",
   "engines": {
