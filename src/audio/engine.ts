@@ -16,6 +16,9 @@ class AudioEngine {
   constructor() {
     this.element = new Audio();
     this.element.preload = 'auto';
+    // Required for Web Audio: without it Chromium treats `music://` media as
+    // cross-origin and the mixer would output silence.
+    this.element.crossOrigin = 'anonymous';
 
     this.element.addEventListener('timeupdate', () => {
       this.onTime?.(this.element.currentTime);
@@ -45,6 +48,11 @@ class AudioEngine {
 
   get currentTime(): number {
     return this.element.currentTime;
+  }
+
+  /** The shared media element, for attaching the Web Audio mixer graph. */
+  get mediaElement(): HTMLAudioElement {
+    return this.element;
   }
 
   load(url: string, autoplay: boolean): void {

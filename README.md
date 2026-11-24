@@ -33,8 +33,9 @@ pnpm dev              # Rsbuild 开发服务器 + Electron 热启动（http://lo
 pnpm build            # 生产构建：dist/（渲染层）+ dist-electron/（主进程）
 pnpm start            # 启动已构建的应用
 pnpm typecheck        # TypeScript 类型检查
-pnpm smoke            # 冒烟测试：启动 → 校验渲染层挂载 → 自动退出
+pnpm smoke            # 冒烟测试：渲染层挂载 + 托盘三链路 + 混音器信号 → 自动退出
 pnpm smoke --transcode <文件>   # 额外校验 FFmpeg 转码、缓存命中与协议播放
+pnpm smoke --shot[=light]       # 打开混音器并截图到 .smoke-mixer*.png（视觉回归用）
 pnpm dist             # 打包 Windows 安装包（需可访问 electron 下载镜像）
 ```
 
@@ -69,6 +70,13 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 - 播放队列、播放历史、解码失败的错误提示与恢复
 - **非原生格式兜底**：APE / WMA / AIFF / DSD / MKA 等由 FFmpeg 转码为 FLAC 缓存后播放，播放条显示解码进度
 
+**混音器**
+- 10 段图示均衡（31 Hz – 16 kHz，±12 dB，推子双击归零）
+- 前级增益（±12 dB，可为提升的频段留出余量）、声道平衡（L/C/R）
+- 6 个预设：平直、流行、摇滚、古典、人声、低频增强（预设自带前级补偿，避免削波）
+- 旁路开关用于 A/B 对比，输出电平表跟随实际信号
+- 设置持久化到本地，下次启动自动恢复
+
 **体验与工程**
 - 暗/亮主题切换，并同步 Windows 原生标题栏配色
 - 系统托盘：显示当前曲目、播放/暂停/上一首/下一首、显示窗口、退出
@@ -83,6 +91,7 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 | `Space` | 播放 / 暂停 |
 | `Ctrl + →` / `Ctrl + ←` | 下一曲 / 上一曲 |
 | `→` / `←` | 快进 / 快退 |
+| `Esc` | 关闭混音器面板 |
 
 ---
 
@@ -90,7 +99,9 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 
 ```
 ┌─ 渲染进程 (React / Chromium) ────────────────────┐
-│  Zustand stores → HTMLAudioElement → <audio>      │
+│  Zustand stores → HTMLAudioElement                │
+│    → MediaElementSource → 前级 → 10 段 EQ → 平衡   │
+│    → Analyser → 输出                              │
 │  contextBridge (window.resonance)                 │
 └────────────────── IPC ───────────────────────────┘
 ┌─ 主进程 (Node / Electron) ───────────────────────┐
@@ -108,6 +119,32 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 - `app://bundle/...` → 从 `dist/` 提供渲染层静态资源（含路径穿越防护）
 - `music://stream?src=<绝对路径>` → 以 **支持 HTTP Range** 的流式响应提供本地音频文件。Range 是 `<audio>` 拖动进度条（seek）能正常工作的前提
 - `music://cover/<id>` → 封面图片
+
+`music` 协议额外注册了 `corsEnabled: true`，并在音频响应上带 `Access-Control-Allow-Origin: *`。原因见下一节——少了任何一项，Web Audio 都会把媒体判定为跨源污染并输出静音。
+
+---
+
+## 音频处理链（混音器）
+
+```
+HTMLAudioElement
+  → MediaElementAudioSourceNode
+  → 前级增益 (±12 dB)
+  → 10× peaking BiquadFilter (31 Hz … 16 kHz, Q≈1.1)
+  → StereoPanner (声道平衡)
+  → AnalyserNode (电平表)
+  → destination
+```
+
+设计取舍：
+
+- **音量/静音仍留在 `<audio>` 元素上**，混音器只做音色塑形。两者独立，键盘音量键和播放条行为不变
+- **旁路不是断开图**，而是把所有增益写回平坦值，避免切换时爆音与重连开销
+- 参数用 `setTargetAtTime`（20 ms）过渡，拖动推子无 zipper noise
+- 电平表在 rAF 里直接写 DOM `transform`，不走 React state——否则 10 个推子会随每帧重渲染
+- 设置持久化在 `localStorage`（`resonance.mixer`），并按当前频段数归一化，避免旧数据缺项
+
+**踩过的坑（务必保留）**：给 `<audio>` 设 `crossOrigin="anonymous"` 后，如果自定义协议没有 `corsEnabled: true`，Chromium 会把这个 scheme 当作 opaque origin，`fetch` 直接 `Failed to fetch`、媒体元素报 `NotSupportedError`；即使能加载，`MediaElementAudioSource` 也会输出纯静音。冒烟测试用一段真实正弦波断言 analyser RMS > 0，正是为了钉死这条链路。
 
 ---
 
@@ -155,8 +192,9 @@ music/
 ├── shared/                   # 主/渲染共享的类型、常量、bridge 契约
 ├── src/                      # 渲染进程
 │   ├── audio/engine.ts       # HTMLAudioElement 播放引擎
-│   ├── stores/               # player / library / ui (Zustand)
-│   ├── components/           # 侧栏、列表、专辑网格、播放条、状态组件
+│   ├── audio/mixer.ts        # Web Audio 图：前级 / 10 段 EQ / 平衡 / 电平
+│   ├── stores/               # player / library / ui / mixer (Zustand)
+│   ├── components/           # 侧栏、列表、专辑网格、播放条、混音器面板、状态组件
 │   ├── styles/               # tokens.css 设计令牌 + app.css
 │   └── app.tsx / main.tsx
 ├── scripts/                  # dev / build / start / smoke / fetch-ffmpeg
@@ -180,7 +218,8 @@ music/
 
 - 兜底解码是**整文件转码**：首次播放长音频（尤其 DSD / APE）需要等待，播放条会显示进度
 - 转码缓存不设容量上限，仅按 30 天未访问清理
-- 无歌词（LRC）、均衡器 / DSP、gapless 无缝播放、CUE 分轨
+- 无歌词（LRC）、gapless 无缝播放、CUE 分轨
+- 混音器是固定 10 段、固定频点，不支持自定义频段或参数均衡（Q 可调）
 - 无在线音源（版权与合规复杂度高）、无全局媒体键
 - 首版仅针对 Windows 验证；`app://` / `music://` 协议层已做跨平台抽象
 - `pnpm dist` 打包链依赖网络可访问 Electron 下载镜像；FFmpeg 通过 `extraResources` 随包分发

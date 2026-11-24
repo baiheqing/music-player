@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { engine } from '@/audio/engine';
+import { mixer } from '@/audio/mixer';
 import { bridge, needsTranscode, streamUrl } from '@/lib/bridge';
+import { useMixer } from '@/stores/mixer';
 import { useUi } from '@/stores/ui';
 import type { RepeatMode, Track } from '@shared/types';
 
@@ -259,6 +261,24 @@ export function bindEngine(): () => void {
     }
   });
 
+  // Mixer: the graph must exist before the element plays, and a failure here
+  // must never break playback — an unattached element still outputs audio.
+  try {
+    mixer.attach(engine.mediaElement);
+  } catch (error) {
+    console.error('[mixer] 初始化失败，音频将直通输出', error);
+  }
+  const applyMixer = (state: ReturnType<typeof useMixer.getState>) => {
+    mixer.apply({
+      enabled: state.enabled,
+      preamp: state.preamp,
+      balance: state.balance,
+      gains: state.gains,
+    });
+  };
+  applyMixer(useMixer.getState());
+  const unsubscribeMixer = useMixer.subscribe(applyMixer);
+
   const { volume, muted } = usePlayer.getState();
   engine.setVolume(volume, muted);
 
@@ -266,6 +286,7 @@ export function bindEngine(): () => void {
     stopTranscodeProgress();
     stopTrayCommands();
     unsubscribeTrayStatus();
+    unsubscribeMixer();
     bound = false;
   };
 }

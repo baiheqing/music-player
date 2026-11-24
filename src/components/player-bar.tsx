@@ -1,4 +1,6 @@
+import { useCallback, useState } from 'react';
 import {
+  Faders,
   Pause,
   Play,
   Repeat,
@@ -10,6 +12,7 @@ import {
   SpeakerX,
 } from '@phosphor-icons/react';
 import { CoverArt } from '@/components/cover-art';
+import { MixerPanel } from '@/components/mixer-panel';
 import { Slider } from '@/components/slider';
 import { formatTime } from '@/lib/format';
 import { usePlayer } from '@/stores/player';
@@ -28,6 +31,9 @@ const REPEAT_TITLE: Record<RepeatMode, string> = {
 };
 
 export function PlayerBar() {
+  const [mixerOpen, setMixerOpen] = useState(false);
+  const closeMixer = useCallback(() => setMixerOpen(false), []);
+
   const queue = usePlayer((state) => state.queue);
   const index = usePlayer((state) => state.index);
   const isPlaying = usePlayer((state) => state.isPlaying);
@@ -172,6 +178,20 @@ export function PlayerBar() {
       </div>
 
       <div className="pb-right">
+        <div className="mixer-anchor">
+          <button
+            type="button"
+            className={`icon-button${mixerOpen ? ' is-on' : ''}`}
+            onClick={() => setMixerOpen((open) => !open)}
+            aria-expanded={mixerOpen}
+            aria-label="混音器"
+            title="混音器"
+          >
+            <Faders size={17} weight="regular" />
+          </button>
+          {mixerOpen && <MixerPanel onClose={closeMixer} />}
+        </div>
+
         <div className="pb-volume">
           <button
             type="button"

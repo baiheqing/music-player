@@ -1,19 +1,36 @@
 import path from 'node:path';
-import { statSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { app, BrowserWindow, protocol, shell } from 'electron';
 import { registerIpcHandlers } from './ipc';
 import { registerAppProtocols } from './protocol';
-import { isTranscodedFile, pruneTranscodeCache, transcodeToCache } from './decoder/ffmpeg';
+import {
+  isTranscodedFile,
+  pruneTranscodeCache,
+  transcodeDir,
+  transcodeToCache,
+} from './decoder/ffmpeg';
 import { coversDir, ensureDataDirs, isUnderKnownRoots, readLibrary } from './library/store';
 import { createTray, currentTrayStatus, destroyTray, hasTray } from './tray';
 
 const DEV_URL = process.env.RSBUILD_DEV_URL;
 
+// Playback starts from the tray, a keyboard shortcut or the app shell rather
+// than a page gesture, so Chromium's autoplay gate would block it outright.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 // Custom schemes must be registered before `app.ready`.
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'music',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      // Without this the scheme is opaque: `fetch` fails and a media element
+      // with `crossOrigin` is rejected outright, which would kill the mixer.
+      corsEnabled: true,
+    },
   },
   {
     scheme: 'app',
@@ -42,6 +59,36 @@ function showMainWindow(): void {
   mainWindow.focus();
 }
 
+/** Smoke-test fixture: a short 440 Hz tone, written where `music://` allows reads. */
+function writeSmokeTone(filePath: string, seconds = 1.5): void {
+  const sampleRate = 44100;
+  const frames = Math.floor(sampleRate * seconds);
+  const dataSize = frames * 2;
+  const buffer = Buffer.alloc(44 + dataSize);
+
+  buffer.write('RIFF', 0, 'ascii');
+  buffer.writeUInt32LE(36 + dataSize, 4);
+  buffer.write('WAVE', 8, 'ascii');
+  buffer.write('fmt ', 12, 'ascii');
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20); // PCM
+  buffer.writeUInt16LE(1, 22); // mono
+  buffer.writeUInt32LE(sampleRate, 24);
+  buffer.writeUInt32LE(sampleRate * 2, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36, 'ascii');
+  buffer.writeUInt32LE(dataSize, 40);
+
+  for (let index = 0; index < frames; index += 1) {
+    const value = Math.sin((2 * Math.PI * 440 * index) / sampleRate) * 0.5;
+    buffer.writeInt16LE(Math.round(value * 32767), 44 + index * 2);
+  }
+
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, buffer);
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1180,
@@ -51,7 +98,9 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#101114',
     title: 'Resonance',
-    icon: path.resolve(__dirname, '..', 'resources', 'icon.png'),
+    icon: app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.resolve(__dirname, '..', 'resources', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#101114',
@@ -178,6 +227,76 @@ function createWindow(): void {
             return;
           }
           showMainWindow();
+
+          // Web Audio path. A real tone must survive MediaElementSource: if the
+          // protocol is missing CORS headers Chromium taints the media and the
+          // analyser reads pure silence, i.e. the mixer would mute all playback.
+          const tonePath = path.join(transcodeDir(), `smoke-tone-${process.pid}.wav`);
+          writeSmokeTone(tonePath);
+          try {
+            const audioProbe = (await webContents.executeJavaScript(`(() => new Promise((resolve) => {
+              const audio = new Audio();
+              audio.crossOrigin = 'anonymous';
+              audio.volume = 0.1;
+              audio.src = ${JSON.stringify(`music://stream?src=${encodeURIComponent(tonePath)}`)};
+              const ctx = new AudioContext();
+              void ctx.resume();
+              const source = ctx.createMediaElementSource(audio);
+              const analyser = ctx.createAnalyser();
+              analyser.fftSize = 2048;
+              source.connect(analyser);
+              analyser.connect(ctx.destination);
+              const settle = () => {
+                const data = new Float32Array(analyser.fftSize);
+                analyser.getFloatTimeDomainData(data);
+                let sum = 0;
+                for (const value of data) sum += value * value;
+                resolve({ rms: Math.sqrt(sum / data.length), state: ctx.state });
+              };
+              audio.play()
+                .then(() => setTimeout(settle, 500))
+                .catch((error) => resolve({ rms: 0, state: ctx.state, error: String(error) }));
+            }))()`)) as { rms: number; state: string; error?: string };
+            console.log('[smoke] mixer:', JSON.stringify(audioProbe));
+            if (!(audioProbe.rms > 0.001)) {
+              console.error('[smoke] 混音器输出为静音（CORS 或 Web Audio 链路异常）');
+              app.exit(1);
+              return;
+            }
+          } finally {
+            rmSync(tonePath, { force: true });
+          }
+
+          // The app's own graph must be attached: an unattached or suspended
+          // context is the "everything is silent" failure mode.
+          const graph = (await webContents.executeJavaScript(
+            'window.resonanceDiagnostics?.mixer()',
+          )) as { ready: boolean; state: string; level: number } | undefined;
+          console.log('[smoke] mixer-graph:', JSON.stringify(graph));
+          if (!graph?.ready) {
+            console.error('[smoke] 混音器未挂到播放引擎');
+            app.exit(1);
+            return;
+          }
+
+          // Visual check hook: `pnpm smoke --shot[=light]` saves the mixer panel.
+          if (process.env.SMOKE_SHOT) {
+            const light = process.env.SMOKE_SHOT === 'light';
+            await webContents.executeJavaScript(
+              `document.documentElement.dataset.theme = ${JSON.stringify(light ? 'light' : 'dark')}`,
+            );
+            await webContents.executeJavaScript(
+              `document.querySelector('.mixer-anchor button')?.click()`,
+            );
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const image = await webContents.capturePage();
+            const shot = path.resolve(
+              process.cwd(),
+              light ? '.smoke-mixer-light.png' : '.smoke-mixer.png',
+            );
+            writeFileSync(shot, image.toPNG());
+            console.log('[smoke] shot:', shot);
+          }
 
           console.log('[smoke] window ready');
           setTimeout(() => app.exit(0), 800);

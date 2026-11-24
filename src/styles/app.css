@@ -944,6 +944,255 @@ input {
   padding: 4px 8px 20px;
 }
 
+/* ---------- Mixer ---------- */
+
+.mixer-anchor {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mixer-panel {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  z-index: 40;
+  width: 452px;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  animation: mixer-in 0.14s ease-out;
+}
+
+@keyframes mixer-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.mixer-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mixer-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-right: auto;
+}
+
+.mixer-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text);
+}
+
+.mixer-sub {
+  font-size: 10.5px;
+  color: var(--text-3);
+}
+
+.mixer-select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.mixer-select:hover {
+  border-color: var(--border-strong);
+}
+
+.mixer-bypass {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: 7px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 520;
+}
+
+.mixer-bypass.is-bypassed {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.mixer-bypass.is-bypassed:hover {
+  color: var(--text-2);
+  border-color: var(--border-strong);
+}
+
+.mixer-body {
+  display: flex;
+  gap: 14px;
+  padding: 14px 0 10px;
+}
+
+.mixer-meter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.mixer-meter-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  color: var(--text-3);
+}
+
+.mixer-meter-track {
+  position: relative;
+  width: 5px;
+  height: 118px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--surface-2);
+}
+
+.mixer-meter-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, var(--accent), #e0685c);
+  transform: scaleY(0);
+  transform-origin: bottom;
+}
+
+.mixer-bands {
+  display: flex;
+  flex: 1;
+  gap: 2px;
+  height: 170px;
+}
+
+.eq-band {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 100%;
+}
+
+.eq-band.is-bypassed {
+  opacity: 0.4;
+}
+
+.eq-db,
+.eq-freq {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.eq-db {
+  color: var(--text-2);
+}
+
+/* A horizontal range rotated upright: full keyboard support and native
+   semantics for free, with the track drawn by the same rules as the sliders. */
+.eq-fader {
+  -webkit-appearance: none;
+  appearance: none;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 118px;
+  height: 18px;
+  margin: -9px 0 0 -59px;
+  background: transparent;
+  transform: rotate(-90deg);
+  cursor: ns-resize;
+}
+
+.eq-fader::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.eq-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: 2px;
+  background: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.eq-fader:hover::-webkit-slider-thumb {
+  background: #ffffff;
+}
+
+.eq-fader:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.mixer-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 10px 20px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.mixer-knob {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mixer-knob .slider {
+  width: 100%;
+  min-width: 0;
+}
+
+.mixer-knob-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+.mixer-knob-value {
+  min-width: 42px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-2);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Utility ---------- */
 
 .sr-only {

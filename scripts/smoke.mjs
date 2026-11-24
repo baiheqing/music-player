@@ -8,11 +8,15 @@ import { ROOT, electronBinary, electronEnv } from './esbuild-config.mjs';
  *
  * Pass `--transcode <file>` to also exercise the FFmpeg fallback end to end
  * (transcode → cache hit) against a real file.
+ * Pass `--shot` (or `--shot=light`) to open the mixer and save a screenshot
+ * to `.smoke-mixer.png` / `.smoke-mixer-light.png`.
  */
 const TIMEOUT_MS = 25_000;
 
 const probeIndex = process.argv.indexOf('--transcode');
 const probe = probeIndex !== -1 ? process.argv[probeIndex + 1] : undefined;
+const shotArg = process.argv.find((arg) => arg === '--shot' || arg.startsWith('--shot='));
+const shot = shotArg ? (shotArg.includes('=') ? shotArg.split('=')[1] : 'dark') : null;
 
 const child = spawn(electronBinary(), ['.'], {
   cwd: ROOT,
@@ -20,6 +24,7 @@ const child = spawn(electronBinary(), ['.'], {
     SMOKE_TEST: '1',
     NODE_ENV: 'production',
     ...(probe ? { SMOKE_TRANSCODE: path.resolve(probe) } : {}),
+    ...(shot ? { SMOKE_SHOT: shot } : {}),
   }),
   stdio: 'inherit',
 });

@@ -68,7 +68,7 @@ function parseRange(header: string | null, size: number): { start: number; end: 
 async function fileResponse(
   filePath: string,
   request: Request,
-  { immutable = false }: { immutable?: boolean } = {},
+  { immutable = false, cors = false }: { immutable?: boolean; cors?: boolean } = {},
 ): Promise<Response> {
   let stat: fs.Stats;
   try {
@@ -84,6 +84,13 @@ async function fileResponse(
     'accept-ranges': 'bytes',
     'cache-control': immutable ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
+  // `music://` media is routed through a MediaElementAudioSourceNode by the
+  // mixer. Chromium marks cross-origin media as tainted and outputs silence
+  // unless the response opts into CORS, so the audio endpoints must allow it.
+  if (cors) {
+    headers.set('access-control-allow-origin', '*');
+    headers.set('access-control-expose-headers', 'content-range, accept-ranges, content-length');
+  }
 
   const range = parseRange(request.headers.get('range'), size);
   if (range) {
@@ -134,7 +141,7 @@ export function registerAppProtocols(dirs: ProtocolDirs): void {
       if (!dirs.isAllowedAudioPath(filePath)) {
         return new Response('Forbidden', { status: 403 });
       }
-      return fileResponse(filePath, request);
+      return fileResponse(filePath, request, { cors: true });
     }
 
     return new Response('Not found', { status: 404 });
