@@ -30,6 +30,17 @@ const bridge: ResonanceBridge = {
       };
     },
   },
+  player: {
+    syncStatus: (status) => ipcRenderer.send('player:sync-status', status),
+    onCommand: (callback) => {
+      const handler = (_event: unknown, command: Parameters<typeof callback>[0]) =>
+        callback(command);
+      ipcRenderer.on('player:command', handler);
+      return () => {
+        ipcRenderer.off('player:command', handler);
+      };
+    },
+  },
   window: {
     setTitleBar: (options) => ipcRenderer.invoke('window:set-titlebar', options),
   },

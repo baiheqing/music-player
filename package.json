@@ -11,6 +11,7 @@
   },
   "scripts": {
     "postinstall": "node scripts/fetch-ffmpeg.mjs",
+    "icons": "node scripts/make-icons.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
@@ -54,9 +55,18 @@
       {
         "from": "resources/ffmpeg",
         "to": "ffmpeg"
+      },
+      {
+        "from": "resources/tray.png",
+        "to": "tray.png"
+      },
+      {
+        "from": "resources/icon.png",
+        "to": "icon.png"
       }
     ],
     "win": {
+      "icon": "resources/icon.png",
       "target": [
         "nsis"
       ]

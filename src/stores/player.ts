@@ -225,6 +225,34 @@ export function bindEngine(): () => void {
     if (progress.ratio >= 0) usePlayer.setState({ transcodeRatio: progress.ratio });
   });
 
+  // Tray transport: menu clicks arrive as commands, never as direct audio control.
+  const stopTrayCommands = bridge().player.onCommand((command) => {
+    const player = usePlayer.getState();
+    if (command === 'toggle') player.toggle();
+    else if (command === 'next') player.next();
+    else if (command === 'previous') player.previous();
+  });
+
+  // Push what the tray menu needs, but only when it actually changed: the
+  // store ticks on every timeupdate and this must not cross IPC 4x a second.
+  let lastStatus = '';
+  const syncTrayStatus = () => {
+    const state = usePlayer.getState();
+    const track = state.queue[state.index];
+    const status = {
+      hasTrack: Boolean(track),
+      title: track?.title ?? '',
+      artist: track?.artist ?? '',
+      isPlaying: state.isPlaying,
+    };
+    const key = `${status.hasTrack}|${status.isPlaying}|${status.title}|${status.artist}`;
+    if (key === lastStatus) return;
+    lastStatus = key;
+    bridge().player.syncStatus(status);
+  };
+  syncTrayStatus();
+  const unsubscribeTrayStatus = usePlayer.subscribe(syncTrayStatus);
+
   usePlayer.subscribe((state, previous) => {
     if (state.volume !== previous.volume || state.muted !== previous.muted) {
       engine.setVolume(state.volume, state.muted);
@@ -236,6 +264,8 @@ export function bindEngine(): () => void {
 
   return () => {
     stopTranscodeProgress();
+    stopTrayCommands();
+    unsubscribeTrayStatus();
     bound = false;
   };
 }

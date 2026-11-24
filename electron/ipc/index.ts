@@ -4,6 +4,7 @@ import type {
   AppInfo,
   DecoderInfo,
   LibrarySnapshot,
+  PlaybackStatus,
   ScanProgress,
   ScanResult,
   TranscodeProgress,
@@ -18,6 +19,7 @@ import {
   userDataRoot,
   writeLibrary,
 } from '../library/store';
+import { updateTrayStatus } from '../tray';
 
 function broadcast(channel: string, payload: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -137,6 +139,18 @@ function registerDecoderIpc(): void {
   );
 }
 
+function registerPlayerIpc(): void {
+  ipcMain.on('player:sync-status', (_event, status: Partial<PlaybackStatus>) => {
+    if (!status || typeof status !== 'object') return;
+    updateTrayStatus({
+      hasTrack: Boolean(status.hasTrack),
+      title: typeof status.title === 'string' ? status.title : '',
+      artist: typeof status.artist === 'string' ? status.artist : '',
+      isPlaying: Boolean(status.isPlaying),
+    });
+  });
+}
+
 function registerWindowIpc(): void {
   ipcMain.handle('window:set-titlebar', (_event, options: { color: string; symbolColor: string }) => {
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -155,5 +169,6 @@ export function registerIpcHandlers(): void {
   registerAppIpc();
   registerLibraryIpc();
   registerDecoderIpc();
+  registerPlayerIpc();
   registerWindowIpc();
 }

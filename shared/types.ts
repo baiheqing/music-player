@@ -110,3 +110,14 @@ export interface TranscodeProgress {
   /** 0..1, or -1 when the total duration is unknown. */
   ratio: number;
 }
+
+/** What the tray menu needs to render, pushed from the renderer on change. */
+export interface PlaybackStatus {
+  hasTrack: boolean;
+  title: string;
+  artist: string;
+  isPlaying: boolean;
+}
+
+/** Transport actions the tray can trigger in the renderer. */
+export type TrayCommand = 'toggle' | 'next' | 'previous';

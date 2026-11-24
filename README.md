@@ -71,6 +71,8 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 
 **体验与工程**
 - 暗/亮主题切换，并同步 Windows 原生标题栏配色
+- 系统托盘：显示当前曲目、播放/暂停/上一首/下一首、显示窗口、退出
+- 关闭窗口即收进托盘（不退出），托盘单击唤回窗口
 - 键盘快捷键，输入框聚焦时自动让行
 - `contextIsolation` + `sandbox: true` + CSP + `contextBridge` 白名单，渲染层不接触 Node
 
@@ -94,9 +96,10 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 ┌─ 主进程 (Node / Electron) ───────────────────────┐
 │  main.ts        窗口、生命周期、单实例锁            │
 │  protocol.ts    app:// 静态资源 + music:// 音频流   │
-│  ipc/           曲库扫描、对话框、标题栏、解码        │
+│  ipc/           曲库扫描、对话框、标题栏、解码、托盘状态 │
 │  library/       扫描器 + JSON 索引 + 封面缓存       │
 │  decoder/       FFmpeg 兜底：转码 FLAC + 缓存        │
+│  tray.ts        系统托盘：菜单、状态镜像、关闭即隐藏   │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -178,7 +181,7 @@ music/
 - 兜底解码是**整文件转码**：首次播放长音频（尤其 DSD / APE）需要等待，播放条会显示进度
 - 转码缓存不设容量上限，仅按 30 天未访问清理
 - 无歌词（LRC）、均衡器 / DSP、gapless 无缝播放、CUE 分轨
-- 无在线音源（版权与合规复杂度高）、无系统托盘与全局媒体键
+- 无在线音源（版权与合规复杂度高）、无全局媒体键
 - 首版仅针对 Windows 验证；`app://` / `music://` 协议层已做跨平台抽象
 - `pnpm dist` 打包链依赖网络可访问 Electron 下载镜像；FFmpeg 通过 `extraResources` 随包分发
 

@@ -5,6 +5,7 @@ import { registerIpcHandlers } from './ipc';
 import { registerAppProtocols } from './protocol';
 import { isTranscodedFile, pruneTranscodeCache, transcodeToCache } from './decoder/ffmpeg';
 import { coversDir, ensureDataDirs, isUnderKnownRoots, readLibrary } from './library/store';
+import { createTray, currentTrayStatus, destroyTray, hasTray } from './tray';
 
 const DEV_URL = process.env.RSBUILD_DEV_URL;
 
@@ -21,12 +22,24 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+/** Set only by an explicit quit, so window close can mean "hide to tray". */
+let isQuitting = false;
 
 const distDir = path.resolve(__dirname, '..', 'dist');
 
 function resolveStartUrl(): string {
   if (DEV_URL) return DEV_URL;
   return 'app://bundle/index.html';
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
 }
 
 function createWindow(): void {
@@ -38,6 +51,7 @@ function createWindow(): void {
     show: false,
     backgroundColor: '#101114',
     title: 'Resonance',
+    icon: path.resolve(__dirname, '..', 'resources', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: {
       color: '#101114',
@@ -117,6 +131,54 @@ function createWindow(): void {
             }
           }
 
+          // Tray round-trip: renderer status must reach the tray, tray commands
+          // must reach the renderer, and closing must park instead of destroy.
+          if (!hasTray()) {
+            console.error('[smoke] 托盘未创建');
+            app.exit(1);
+            return;
+          }
+
+          await webContents.executeJavaScript(
+            `window.resonance.player.syncStatus({ hasTrack: true, title: 'Smoke Test', artist: 'Resonance', isPlaying: true })`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          const trayStatus = currentTrayStatus();
+          console.log('[smoke] tray-status:', JSON.stringify(trayStatus));
+          if (!trayStatus.hasTrack || trayStatus.title !== 'Smoke Test' || !trayStatus.isPlaying) {
+            console.error('[smoke] 托盘状态同步失败');
+            app.exit(1);
+            return;
+          }
+
+          await webContents.executeJavaScript(`(() => {
+            window.__resonanceCommands = [];
+            window.resonance.player.onCommand((command) => window.__resonanceCommands.push(command));
+          })()`);
+          webContents.send('player:command', 'toggle');
+          webContents.send('player:command', 'next');
+          await new Promise((resolve) => setTimeout(resolve, 120));
+          const received = (await webContents.executeJavaScript(
+            'window.__resonanceCommands',
+          )) as string[];
+          console.log('[smoke] tray-commands:', JSON.stringify(received));
+          if (received.join(',') !== 'toggle,next') {
+            console.error('[smoke] 托盘命令通道异常');
+            app.exit(1);
+            return;
+          }
+
+          mainWindow?.close();
+          await new Promise((resolve) => setTimeout(resolve, 150));
+          const parked = Boolean(mainWindow && !mainWindow.isDestroyed() && !mainWindow.isVisible());
+          console.log('[smoke] close-to-tray:', parked);
+          if (!parked) {
+            console.error('[smoke] 关闭窗口后未隐藏到托盘');
+            app.exit(1);
+            return;
+          }
+          showMainWindow();
+
           console.log('[smoke] window ready');
           setTimeout(() => app.exit(0), 800);
         } catch (error) {
@@ -141,6 +203,15 @@ function createWindow(): void {
     console.error('[main] renderer gone:', details.reason);
   });
 
+  // Closing the window parks the app in the tray. Only an explicit quit tears
+  // the app down, and only when a tray actually exists — otherwise the user
+  // would have no way back to the window.
+  mainWindow.on('close', (event) => {
+    if (isQuitting || !hasTray()) return;
+    event.preventDefault();
+    mainWindow?.hide();
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -152,9 +223,15 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (!mainWindow) return;
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    showMainWindow();
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+  });
+
+  app.on('will-quit', () => {
+    destroyTray();
   });
 
   app.whenReady().then(async () => {
@@ -169,6 +246,18 @@ if (!app.requestSingleInstanceLock()) {
     });
     registerIpcHandlers();
     createWindow();
+
+    const trayReady = createTray({
+      onShow: showMainWindow,
+      onQuit: () => {
+        isQuitting = true;
+        app.quit();
+      },
+      onCommand: (command) => {
+        mainWindow?.webContents.send('player:command', command);
+      },
+    });
+    if (process.env.SMOKE_TEST === '1') console.log('[smoke] tray:', trayReady);
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
