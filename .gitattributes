@@ -1,0 +1,21 @@
+# 换行符统一：仓库内一律 LF，检出也保持 LF（覆盖各机器上的 core.autocrlf）
+* text=auto eol=lf
+
+# Windows 批处理必须保留 CRLF，否则可能执行异常
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制资源：不转换、不做文本 diff
+*.woff2 binary
+*.webp  binary
+*.png   binary
+*.jpg   binary
+*.ico   binary
+*.icns  binary
+*.exe   binary
+*.dll   binary
+*.node  binary
+*.asar  binary
+
+# GitHub 语言统计：设计参考与构建产物不计入
+taste-skill-main/** linguist-vendored
