@@ -1,0 +1,78 @@
+/*
+ * Design tokens for Resonance.
+ *
+ * Reading this as: a desktop local music player, calm and utilitarian,
+ * graphite neutrals with a single warm "signal amber" accent, the colour of
+ * a VU meter lamp. One accent, one radius scale (10px; the transport play
+ * button is a documented circular exception), tabular numerals for time.
+ *
+ * Dials: DESIGN_VARIANCE 5 / MOTION_INTENSITY 4 / VISUAL_DENSITY 6
+ */
+
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg: #0f1013;
+  --surface: #16171b;
+  --surface-2: #1d1f24;
+  --hover: rgba(255, 255, 255, 0.05);
+  --active: rgba(255, 255, 255, 0.09);
+
+  /* Lines */
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Type */
+  --text: #e9eaec;
+  --text-2: #a2a6ae;
+  --text-3: #6e737c;
+
+  /* Accent: signal amber */
+  --accent: #e8a24c;
+  --accent-hover: #f2b366;
+  --accent-ink: #1a1206;
+  --accent-dim: rgba(232, 162, 76, 0.14);
+  --danger: #e0685c;
+
+  --shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.55);
+  --radius: 10px;
+  --font-sans: 'Geist', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', 'Cascadia Mono', ui-monospace, 'SF Mono', monospace;
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --bg: #f6f6f7;
+  --surface: #ffffff;
+  --surface-2: #ffffff;
+  --hover: rgba(0, 0, 0, 0.045);
+  --active: rgba(0, 0, 0, 0.085);
+
+  --border: rgba(0, 0, 0, 0.09);
+  --border-strong: rgba(0, 0, 0, 0.17);
+
+  --text: #1a1b1e;
+  --text-2: #5c6067;
+  --text-3: #8a8e96;
+
+  --accent: #a85e10;
+  --accent-hover: #8f4f0b;
+  --accent-ink: #ffffff;
+  --accent-dim: rgba(168, 94, 16, 0.12);
+  --danger: #c23b2e;
+
+  --shadow-pop: 0 16px 48px rgba(24, 24, 28, 0.16);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

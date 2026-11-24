@@ -1,0 +1,41 @@
+# ---------- 依赖 ----------
+node_modules/
+.pnpm-store/
+
+# ---------- 构建产物 ----------
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+
+# ---------- 缓存 / 覆盖率 ----------
+.cache/
+coverage/
+.eslintcache
+
+# ---------- 日志 ----------
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---------- 环境变量（保留示例文件）----------
+.env
+.env.*
+!.env.example
+
+# ---------- 本地私有配置 ----------
+*.local
+.workbuddy/
+
+# ---------- 编辑器 / 系统 ----------
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- 第三方设计参考（不入库）----------
+taste-skill-main/
