@@ -19,6 +19,17 @@ const bridge: ResonanceBridge = {
       };
     },
   },
+  decoder: {
+    info: () => ipcRenderer.invoke('decoder:info'),
+    transcode: (filePath, duration) => ipcRenderer.invoke('decoder:transcode', filePath, duration),
+    onProgress: (callback) => {
+      const handler = (_event: unknown, progress: Parameters<typeof callback>[0]) => callback(progress);
+      ipcRenderer.on('decoder:progress', handler);
+      return () => {
+        ipcRenderer.off('decoder:progress', handler);
+      };
+    },
+  },
   window: {
     setTitleBar: (options) => ipcRenderer.invoke('window:set-titlebar', options),
   },

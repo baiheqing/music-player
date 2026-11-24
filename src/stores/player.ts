@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { engine } from '@/audio/engine';
-import { streamUrl } from '@/lib/bridge';
+import { bridge, needsTranscode, streamUrl } from '@/lib/bridge';
 import { useUi } from '@/stores/ui';
 import type { RepeatMode, Track } from '@shared/types';
 
@@ -17,6 +17,10 @@ interface PlayerState {
   repeat: RepeatMode;
   error: string | null;
   stalled: boolean;
+  /** True while an unsupported format is being decoded through FFmpeg. */
+  transcoding: boolean;
+  /** 0..1 progress of the running transcode. */
+  transcodeRatio: number;
 
   playTracks: (tracks: Track[], startIndex?: number) => void;
   toggle: () => void;
@@ -29,6 +33,16 @@ interface PlayerState {
   cycleRepeat: () => void;
   dismissError: () => void;
   playAt: (index: number, autoplay: boolean) => void;
+}
+
+/** Guards against a slow transcode finishing after the user moved on. */
+let loadSequence = 0;
+
+function describeIpcError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return raw
+    .replace(/^Error invoking remote method '[^']+':\s*/, '')
+    .replace(/^Error:\s*/, '');
 }
 
 export const usePlayer = create<PlayerState>()(
@@ -45,20 +59,52 @@ export const usePlayer = create<PlayerState>()(
       repeat: 'off',
       error: null,
       stalled: false,
+      transcoding: false,
+      transcodeRatio: 0,
 
       playAt: (index, autoplay) => {
         const { queue } = get();
         const track = queue[index];
         if (!track) return;
+
+        const token = ++loadSequence;
+        const fallback = needsTranscode(track.path);
+
         set({
           index,
           currentTime: 0,
           duration: track.duration || 0,
           error: null,
-          isPlaying: autoplay,
+          isPlaying: autoplay && !fallback,
+          transcoding: fallback,
+          transcodeRatio: 0,
         });
-        engine.load(streamUrl(track.path), autoplay);
-        if (autoplay) useUi.getState().recordPlay(track.id);
+
+        if (!fallback) {
+          engine.load(streamUrl(track.path), autoplay);
+          if (autoplay) useUi.getState().recordPlay(track.id);
+          return;
+        }
+
+        // Chromium cannot decode this container: run the FFmpeg fallback once,
+        // then play the cached FLAC through the normal streaming path.
+        void (async () => {
+          try {
+            const result = await bridge().decoder.transcode(track.path, track.duration || 0);
+            if (token !== loadSequence) return;
+            set({ transcoding: false, transcodeRatio: 1, isPlaying: autoplay });
+            engine.load(streamUrl(result.path), autoplay);
+            if (autoplay) useUi.getState().recordPlay(track.id);
+          } catch (error) {
+            if (token !== loadSequence) return;
+            set({
+              transcoding: false,
+              transcodeRatio: 0,
+              isPlaying: false,
+              error: `无法解码「${track.title}」：${describeIpcError(error)}`,
+            });
+          }
+        })();
       },
 
       playTracks: (tracks, startIndex = 0) => {
@@ -69,9 +115,9 @@ export const usePlayer = create<PlayerState>()(
       },
 
       toggle: () => {
-        const { queue, index, isPlaying } = get();
+        const { queue, index, isPlaying, transcoding } = get();
         const track = queue[index];
-        if (!track) return;
+        if (!track || transcoding) return;
         if (isPlaying) {
           engine.pause();
           set({ isPlaying: false });
@@ -121,6 +167,7 @@ export const usePlayer = create<PlayerState>()(
       },
 
       seek: (seconds) => {
+        if (get().transcoding) return;
         engine.seek(seconds);
         set({ currentTime: seconds });
       },
@@ -173,6 +220,11 @@ export function bindEngine(): () => void {
   };
   engine.onStalled = (stalled) => usePlayer.setState({ stalled });
 
+  const stopTranscodeProgress = bridge().decoder.onProgress((progress) => {
+    if (!usePlayer.getState().transcoding) return;
+    if (progress.ratio >= 0) usePlayer.setState({ transcodeRatio: progress.ratio });
+  });
+
   usePlayer.subscribe((state, previous) => {
     if (state.volume !== previous.volume || state.muted !== previous.muted) {
       engine.setVolume(state.volume, state.muted);
@@ -183,6 +235,7 @@ export function bindEngine(): () => void {
   engine.setVolume(volume, muted);
 
   return () => {
+    stopTranscodeProgress();
     bound = false;
   };
 }

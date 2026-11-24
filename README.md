@@ -2,7 +2,7 @@
 
 一个面向「自己管理本地曲库」的桌面播放器。首版聚焦 **本地播放 + 曲库**：扫描文件夹、解析元数据与封面、舒适地浏览与播放。
 
-当前状态：工程骨架、主进程、曲库、播放引擎、完整界面均已实现并通过类型检查、生产构建与启动冒烟测试（渲染层挂载已验证）。
+当前状态：工程骨架、主进程、曲库、播放引擎、完整界面、FFmpeg 兜底解码均已实现，并通过类型检查、生产构建、启动冒烟与端到端转码/播放验证。
 
 ---
 
@@ -14,6 +14,7 @@
 | 渲染层 | React 19 + TypeScript + Rsbuild 2 |
 | 状态管理 | Zustand 5 |
 | 元数据 | `music-metadata` 12（ID3 / FLAC / Vorbis 标签 + 内嵌封面） |
+| 兜底解码 | FFmpeg 4.1（预编译二进制，随应用分发，仅在原生不可解码时启用） |
 | 列表性能 | `@tanstack/react-virtual`（万首曲目虚拟滚动） |
 | 图标 / 字体 | Phosphor Icons、Geist / Geist Mono（自托管，SIL OFL） |
 | 主进程打包 | esbuild（bundle，不依赖运行时 node_modules） |
@@ -27,12 +28,13 @@
 ## 快速开始
 
 ```bash
-pnpm install          # 安装依赖
+pnpm install          # 安装依赖（postinstall 会把 FFmpeg 二进制拷到 resources/ffmpeg/）
 pnpm dev              # Rsbuild 开发服务器 + Electron 热启动（http://localhost:5273）
 pnpm build            # 生产构建：dist/（渲染层）+ dist-electron/（主进程）
 pnpm start            # 启动已构建的应用
 pnpm typecheck        # TypeScript 类型检查
 pnpm smoke            # 冒烟测试：启动 → 校验渲染层挂载 → 自动退出
+pnpm smoke --transcode <文件>   # 额外校验 FFmpeg 转码、缓存命中与协议播放
 pnpm dist             # 打包 Windows 安装包（需可访问 electron 下载镜像）
 ```
 
@@ -65,6 +67,7 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 - 播放/暂停、上一曲/下一曲、进度条 seek、音量/静音
 - 随机播放、循环模式（关闭 / 列表循环 / 单曲循环）
 - 播放队列、播放历史、解码失败的错误提示与恢复
+- **非原生格式兜底**：APE / WMA / AIFF / DSD / MKA 等由 FFmpeg 转码为 FLAC 缓存后播放，播放条显示解码进度
 
 **体验与工程**
 - 暗/亮主题切换，并同步 Windows 原生标题栏配色
@@ -91,8 +94,9 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 ┌─ 主进程 (Node / Electron) ───────────────────────┐
 │  main.ts        窗口、生命周期、单实例锁            │
 │  protocol.ts    app:// 静态资源 + music:// 音频流   │
-│  ipc/           曲库扫描、对话框、标题栏             │
+│  ipc/           曲库扫描、对话框、标题栏、解码        │
 │  library/       扫描器 + JSON 索引 + 封面缓存       │
+│  decoder/       FFmpeg 兜底：转码 FLAC + 缓存        │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -104,17 +108,33 @@ cd node_modules/electron && ELECTRON_MIRROR="https://npmmirror.com/mirrors/elect
 
 ---
 
-## 音频解码策略（关于 FFmpeg）
+## 音频解码策略（两段式）
 
-**结论：首版不打包 FFmpeg，改用 Chromium 原生解码。**
+**默认走 Chromium 原生解码，只有它解不了的格式才启用 FFmpeg 兜底。**
 
-调研 [wood3n/biu](https://github.com/wood3n/biu) 后发现，它的 FFmpeg 预编译二进制实际用于下载时的音视频合成/转封装（`-c copy`），播放本身走 HTML5 `<audio>` 直接播放音频流，并非实时解码 PCM。
+目标格式 MP3 / FLAC / M4A / AAC / WAV / OGG / Opus 由 `<audio>` 直接播放，零转码开销、seek 精确。判定依据是扩展名白名单（`shared/constants.ts` 的 `NATIVE_PLAYABLE_EXTENSIONS`）。
 
-本项目目标格式（MP3 / FLAC / M4A / AAC / WAV / OGG / Opus）**Chromium 已原生全覆盖**，因此让 `<audio>` 直接播放本地文件流是最省资源、seek 最准、体积最小的方案。这样也避开了 FFmpeg 二进制体积（30–80MB）与编解码器授权问题。
+调研 [wood3n/biu](https://github.com/wood3n/biu) 时发现，它的 FFmpeg 预编译二进制用于下载时的音视频合成/转封装（`-c copy`），播放本身走 HTML5 `<audio>`。本项目沿用这套思路，并把 FFmpeg 进一步用作**格式兜底**：
 
-**FFmpeg 作为后续兜底扩展点保留**：若将来需要 APE / DSD / WMA / AIFF / CUE 分轨等 Chromium 不支持的格式，可在 `electron/decoder/` 增加「FFmpeg 解码 → PCM → AudioWorklet」管线，播放引擎已按 `streamUrl` 抽象，替换成本可控。详见 `计划.md`。
+```
+不支持的格式 → FFmpeg 解码为 FLAC → userData/transcode/<hash>.flac → music://stream 播放
+```
 
-> 注意：扫描器会收录 `ape` / `wma` / `aiff` / `mka` 等扩展名以便浏览元数据，但这些格式首版可能无法播放，播放器会给出错误提示。
+选择「预转码缓存」而不是「实时 PCM 流」：
+
+| 方案 | 代价 |
+|---|---|
+| 实时 PCM + AudioWorklet | 需自建 seek 协议、经 IPC 传 PCM，渲染层复杂度显著上升 |
+| **预转码 FLAC 缓存（已采用）** | 首次播放需等待解码；但复用现有 `music://stream`，时长/Range/seek 全部天然可用，二次播放秒开 |
+
+实现要点：
+
+- 转码参数：`-map 0:a:0 -map_metadata 0 -c:a flac -compression_level 5`；DSD 额外 `-ar 88200`（否则 FLAC 保持 2.8MHz 采样率，体积巨大）
+- 缓存键 `sha1(路径 | 大小 | mtime)`：源文件变化自动失效；30 天未访问的条目自动清理
+- 并发：同一文件复用同一个 ffmpeg 进程，不同文件串行排队（解码很吃 CPU，并发会卡界面）
+- 进度：解析 `ffmpeg -progress pipe:1` 的 `out_time_us`，经 IPC 广播到播放条
+- 二进制来源：`postinstall` 从 `@ffmpeg-installer/ffmpeg` 拷到 `resources/ffmpeg/`；可用 `RESONANCE_FFMPEG_PATH` 覆盖，或回退到系统 PATH
+- 安全：`music://stream` 只允许曲库目录与转码缓存目录下的文件，渲染层无法借协议读取任意磁盘文件
 
 ---
 
@@ -127,6 +147,7 @@ music/
 │   ├── preload.ts            # contextBridge 安全桥（CJS）
 │   ├── protocol.ts           # app:// 与 music:// 协议、Range 支持
 │   ├── ipc/index.ts          # IPC 处理器
+│   ├── decoder/ffmpeg.ts     # FFmpeg 探测、转码、缓存、清理
 │   └── library/              # scanner.ts 扫描、store.ts 索引持久化
 ├── shared/                   # 主/渲染共享的类型、常量、bridge 契约
 ├── src/                      # 渲染进程
@@ -135,8 +156,9 @@ music/
 │   ├── components/           # 侧栏、列表、专辑网格、播放条、状态组件
 │   ├── styles/               # tokens.css 设计令牌 + app.css
 │   └── app.tsx / main.tsx
-├── scripts/                  # dev / build / start / smoke（esbuild + Rsbuild 编排）
+├── scripts/                  # dev / build / start / smoke / fetch-ffmpeg
 ├── public/fonts/             # 自托管 Geist 字体
+├── resources/ffmpeg/         # FFmpeg 二进制（postinstall 生成，gitignore）
 ├── dist/ dist-electron/      # 构建产物（gitignore）
 └── 计划.md                   # 技术选型与项目规划
 ```
@@ -153,11 +175,12 @@ music/
 
 ## 已知限制与后续路线
 
-- 未接入 FFmpeg 兜底解码（APE / DSD / WMA / CUE 等）
-- 无歌词（LRC）、均衡器 / DSP、gapless 无缝播放
+- 兜底解码是**整文件转码**：首次播放长音频（尤其 DSD / APE）需要等待，播放条会显示进度
+- 转码缓存不设容量上限，仅按 30 天未访问清理
+- 无歌词（LRC）、均衡器 / DSP、gapless 无缝播放、CUE 分轨
 - 无在线音源（版权与合规复杂度高）、无系统托盘与全局媒体键
 - 首版仅针对 Windows 验证；`app://` / `music://` 协议层已做跨平台抽象
-- `pnpm dist` 打包链依赖网络可访问 Electron 下载镜像
+- `pnpm dist` 打包链依赖网络可访问 Electron 下载镜像；FFmpeg 通过 `extraResources` 随包分发
 
 ---
 

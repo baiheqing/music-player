@@ -30,12 +30,33 @@ const EMPTY_SNAPSHOT: LibrarySnapshot = {
   scannedAt: 0,
 };
 
+/**
+ * Roots of the current library, kept in memory so the `music://stream`
+ * handler can synchronously decide whether a path may be served.
+ */
+let knownRoots: string[] = [];
+
+export function getKnownRoots(): string[] {
+  return knownRoots;
+}
+
+/** True when `target` sits inside one of the configured music folders. */
+export function isUnderKnownRoots(target: string): boolean {
+  const resolved = path.resolve(target);
+  return knownRoots.some((root) => {
+    const relative = path.relative(path.resolve(root), resolved);
+    if (relative === '') return true;
+    return !relative.startsWith('..') && !path.isAbsolute(relative);
+  });
+}
+
 export async function readLibrary(): Promise<LibrarySnapshot> {
   const file = libraryFile();
   try {
     const raw = await fsp.readFile(file, 'utf8');
     const parsed = JSON.parse(raw) as LibrarySnapshot;
     if (!Array.isArray(parsed.tracks) || !Array.isArray(parsed.roots)) return EMPTY_SNAPSHOT;
+    knownRoots = parsed.roots;
     return {
       version: LIBRARY_VERSION,
       roots: parsed.roots,
@@ -54,4 +75,5 @@ export async function writeLibrary(snapshot: LibrarySnapshot): Promise<void> {
   // Atomic-ish swap: rename fails on Windows if the target exists, so remove first.
   if (fs.existsSync(file)) await fsp.rm(file);
   await fsp.rename(temp, file);
+  knownRoots = snapshot.roots;
 }

@@ -109,6 +109,12 @@ export interface ProtocolDirs {
   distDir: string;
   /** Extracted cover art, served through `music://cover/<id>.<ext>`. */
   coverDir: string;
+  /**
+   * Guard for `music://stream`. Without it the renderer could read any file on
+   * disk by crafting a `src` query, so callers restrict this to the library
+   * folders plus the FFmpeg transcode cache.
+   */
+  isAllowedAudioPath: (absolutePath: string) => boolean;
 }
 
 export function registerAppProtocols(dirs: ProtocolDirs): void {
@@ -125,6 +131,9 @@ export function registerAppProtocols(dirs: ProtocolDirs): void {
       const src = url.searchParams.get('src');
       if (!src) return new Response('Bad request', { status: 400 });
       const filePath = path.resolve(decodeURIComponent(src));
+      if (!dirs.isAllowedAudioPath(filePath)) {
+        return new Response('Forbidden', { status: 403 });
+      }
       return fileResponse(filePath, request);
     }
 

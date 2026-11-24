@@ -37,6 +37,8 @@ export function PlayerBar() {
   const muted = usePlayer((state) => state.muted);
   const shuffle = usePlayer((state) => state.shuffle);
   const repeat = usePlayer((state) => state.repeat);
+  const transcoding = usePlayer((state) => state.transcoding);
+  const transcodeRatio = usePlayer((state) => state.transcodeRatio);
   const hasQueue = queue.length > 0 && index >= 0;
   const current = hasQueue ? queue[index] : null;
 
@@ -62,8 +64,17 @@ export function PlayerBar() {
               <div className="pb-title" title={current.title}>
                 {current.title}
               </div>
-              <div className="pb-artist" title={`${current.artist} · ${current.album}`}>
-                {current.artist}
+              <div
+                className="pb-artist"
+                title={
+                  transcoding
+                    ? '该格式不受支持，正在用 FFmpeg 解码为 FLAC'
+                    : `${current.artist} · ${current.album}`
+                }
+              >
+                {transcoding
+                  ? `FFmpeg 解码中 ${Math.max(0, Math.round(transcodeRatio * 100))}%`
+                  : current.artist}
               </div>
             </div>
           </>
@@ -105,7 +116,7 @@ export function PlayerBar() {
             onClick={toggle}
             aria-label={isPlaying ? '暂停' : '播放'}
             title={isPlaying ? '暂停' : '播放'}
-            disabled={!hasQueue}
+            disabled={!hasQueue || transcoding}
           >
             {isPlaying ? (
               <Pause size={19} weight="fill" />
@@ -139,14 +150,24 @@ export function PlayerBar() {
         </div>
 
         <div className="pb-progress">
-          <span className="pb-time">{formatTime(currentTime)}</span>
+          <span className="pb-time">{transcoding ? '解码' : formatTime(currentTime)}</span>
           <Slider
-            value={Math.min(currentTime, shownDuration || currentTime)}
-            max={shownDuration || 1}
-            onChange={(value) => seek(value)}
+            value={
+              transcoding
+                ? Math.max(0, transcodeRatio)
+                : Math.min(currentTime, shownDuration || currentTime)
+            }
+            max={transcoding ? 1 : shownDuration || 1}
+            onChange={(value) => {
+              if (!transcoding) seek(value);
+            }}
             ariaLabel="播放进度"
           />
-          <span className="pb-time">{formatTime(shownDuration)}</span>
+          <span className="pb-time">
+            {transcoding
+              ? `${Math.max(0, Math.round(transcodeRatio * 100))}%`
+              : formatTime(shownDuration)}
+          </span>
         </div>
       </div>
 

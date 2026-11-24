@@ -1,8 +1,23 @@
 import path from 'node:path';
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
-import type { AppInfo, LibrarySnapshot, ScanProgress, ScanResult } from '@shared/types';
+import type {
+  AppInfo,
+  DecoderInfo,
+  LibrarySnapshot,
+  ScanProgress,
+  ScanResult,
+  TranscodeProgress,
+  TranscodeResult,
+} from '@shared/types';
+import { decoderInfo, transcodeToCache } from '../decoder/ffmpeg';
 import { pruneCovers, scanLibrary } from '../library/scanner';
-import { ensureDataDirs, readLibrary, userDataRoot, writeLibrary } from '../library/store';
+import {
+  ensureDataDirs,
+  isUnderKnownRoots,
+  readLibrary,
+  userDataRoot,
+  writeLibrary,
+} from '../library/store';
 
 function broadcast(channel: string, payload: unknown): void {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -99,6 +114,29 @@ function registerLibraryIpc(): void {
   });
 }
 
+function registerDecoderIpc(): void {
+  ipcMain.handle('decoder:info', (): Promise<DecoderInfo> => decoderInfo());
+
+  ipcMain.handle(
+    'decoder:transcode',
+    async (_event, filePath: string, duration: number): Promise<TranscodeResult> => {
+      if (typeof filePath !== 'string' || filePath.length === 0) {
+        throw new Error('无效的文件路径');
+      }
+      // Only library files may be decoded; never let the renderer point the
+      // decoder at arbitrary paths on disk.
+      if (!isUnderKnownRoots(filePath)) {
+        throw new Error('该文件不在曲库目录中');
+      }
+      const seconds =
+        typeof duration === 'number' && Number.isFinite(duration) && duration > 0 ? duration : 0;
+      return transcodeToCache(filePath, seconds, (progress: TranscodeProgress) => {
+        broadcast('decoder:progress', progress);
+      });
+    },
+  );
+}
+
 function registerWindowIpc(): void {
   ipcMain.handle('window:set-titlebar', (_event, options: { color: string; symbolColor: string }) => {
     const window = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0];
@@ -116,5 +154,6 @@ function registerWindowIpc(): void {
 export function registerIpcHandlers(): void {
   registerAppIpc();
   registerLibraryIpc();
+  registerDecoderIpc();
   registerWindowIpc();
 }

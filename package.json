@@ -10,6 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "postinstall": "node scripts/fetch-ffmpeg.mjs",
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
@@ -26,6 +27,7 @@
     "zustand": "^5.0.16"
   },
   "devDependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
     "@rsbuild/core": "^2.3.0",
     "@rsbuild/plugin-react": "^2.1.1",
     "@types/node": "^24.10.6",
@@ -47,6 +49,12 @@
       "dist/**/*",
       "dist-electron/**/*",
       "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/ffmpeg",
+        "to": "ffmpeg"
+      }
     ],
     "win": {
       "target": [

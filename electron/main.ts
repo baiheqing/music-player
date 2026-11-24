@@ -1,8 +1,10 @@
 import path from 'node:path';
+import { statSync } from 'node:fs';
 import { app, BrowserWindow, protocol, shell } from 'electron';
 import { registerIpcHandlers } from './ipc';
 import { registerAppProtocols } from './protocol';
-import { coversDir, ensureDataDirs } from './library/store';
+import { isTranscodedFile, pruneTranscodeCache, transcodeToCache } from './decoder/ffmpeg';
+import { coversDir, ensureDataDirs, isUnderKnownRoots, readLibrary } from './library/store';
 
 const DEV_URL = process.env.RSBUILD_DEV_URL;
 
@@ -70,10 +72,55 @@ function createWindow(): void {
             app.exit(1);
             return;
           }
+
+          // Optional end-to-end check of the FFmpeg fallback: the first call
+          // must transcode, the second must hit the cache.
+          const probe = process.env.SMOKE_TRANSCODE;
+          if (probe) {
+            const first = await transcodeToCache(probe, 3, () => undefined);
+            const second = await transcodeToCache(probe, 3, () => undefined);
+            console.log(
+              '[smoke] transcode:',
+              JSON.stringify({
+                firstCached: first.cached,
+                secondCached: second.cached,
+                bytes: statSync(first.path).size,
+              }),
+            );
+            if (!second.cached || statSync(first.path).size < 1024) {
+              console.error('[smoke] 转码缓存行为异常');
+              app.exit(1);
+              return;
+            }
+
+            // The cached FLAC must be playable through `music://stream`, which
+            // also proves the transcode directory passes the path allowlist.
+            const playback = (await webContents.executeJavaScript(`(() => new Promise((resolve) => {
+              const audio = new Audio();
+              audio.preload = 'metadata';
+              const timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), 8000);
+              audio.onloadedmetadata = () => {
+                clearTimeout(timer);
+                resolve({ ok: true, duration: audio.duration });
+              };
+              audio.onerror = () => {
+                clearTimeout(timer);
+                resolve({ ok: false, reason: 'media-error:' + (audio.error?.code ?? 'unknown') });
+              };
+              audio.src = ${JSON.stringify(`music://stream?src=${encodeURIComponent(first.path)}`)};
+            }))()`)) as { ok: boolean; duration?: number; reason?: string };
+            console.log('[smoke] decode:', JSON.stringify(playback));
+            if (!playback.ok) {
+              console.error('[smoke] 转码结果无法通过 music:// 播放');
+              app.exit(1);
+              return;
+            }
+          }
+
           console.log('[smoke] window ready');
           setTimeout(() => app.exit(0), 800);
         } catch (error) {
-          console.error('[smoke] 渲染层检查失败:', error);
+          console.error('[smoke] 检查失败:', error);
           app.exit(1);
         }
       })();
@@ -112,7 +159,14 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     await ensureDataDirs();
-    registerAppProtocols({ distDir, coverDir: coversDir() });
+    // Warm the roots cache so `music://stream` can authorise paths synchronously.
+    await readLibrary();
+    void pruneTranscodeCache();
+    registerAppProtocols({
+      distDir,
+      coverDir: coversDir(),
+      isAllowedAudioPath: (filePath) => isUnderKnownRoots(filePath) || isTranscodedFile(filePath),
+    });
     registerIpcHandlers();
     createWindow();
 

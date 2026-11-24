@@ -83,3 +83,30 @@ export interface PlayRecord {
 }
 
 export type ThemeMode = 'dark' | 'light';
+
+/** Availability of the optional FFmpeg fallback decoder. */
+export interface DecoderInfo {
+  available: boolean;
+  /** Resolved binary path, or null when nothing usable was found. */
+  binary: string | null;
+  /** First line of `ffmpeg -version`. */
+  version: string | null;
+  /** Where the binary came from, useful when troubleshooting a user machine. */
+  source: 'env' | 'bundled' | 'system' | null;
+}
+
+export interface TranscodeResult {
+  /** Absolute path of the cached, natively playable file. */
+  path: string;
+  /** True when an existing cache entry was reused. */
+  cached: boolean;
+  /** Wall-clock time spent decoding; 0 for cache hits. */
+  durationMs: number;
+}
+
+export interface TranscodeProgress {
+  /** Source file being decoded. */
+  source: string;
+  /** 0..1, or -1 when the total duration is unknown. */
+  ratio: number;
+}

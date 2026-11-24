@@ -1,15 +1,26 @@
+import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { ROOT, electronBinary, electronEnv } from './esbuild-config.mjs';
 
 /**
  * Headless-ish smoke test: boots the packaged renderer path, waits for the
  * window to report ready, then quits. Catches main-process crashes early.
+ *
+ * Pass `--transcode <file>` to also exercise the FFmpeg fallback end to end
+ * (transcode → cache hit) against a real file.
  */
 const TIMEOUT_MS = 25_000;
 
+const probeIndex = process.argv.indexOf('--transcode');
+const probe = probeIndex !== -1 ? process.argv[probeIndex + 1] : undefined;
+
 const child = spawn(electronBinary(), ['.'], {
   cwd: ROOT,
-  env: electronEnv({ SMOKE_TEST: '1', NODE_ENV: 'production' }),
+  env: electronEnv({
+    SMOKE_TEST: '1',
+    NODE_ENV: 'production',
+    ...(probe ? { SMOKE_TRANSCODE: path.resolve(probe) } : {}),
+  }),
   stdio: 'inherit',
 });
 
